@@ -277,6 +277,9 @@ function isYahoo(url){
          url.includes("store.shopping.yahoo.co.jp") ||
          url.includes("yahoo.jp/");
 }
+function isYahooAffiliate(url){
+  return url.includes("yahoo.jp/");
+}
 function isBlogUrl(url){
   if(!url) return false;
   return url.startsWith("https://www.small-fishing.com/") ||
@@ -452,13 +455,20 @@ function collectAllCandidateUrls(textareaEl, urlInputEl){
 function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   const urls = collectAllCandidateUrls(textareaEl, urlInputEl);
   const hasVC = urls.some(u => isValueCommerce(u));
-  if(!hasVC) return true;
+  if(hasVC){
+    const allow = (targetSnsName === "x" || targetSnsName === "instagram");
+    if(!allow){
+      alert("ValueCommerceのURLはこのSNSでは投稿できません。");
+      return false;
+    }
+  }
 
-  const allow = (targetSnsName === "x" || targetSnsName === "instagram");
-  if(!allow){
-    alert("ValueCommerceのURLはこのSNSでは投稿できません。");
+  const hasYahooAffiliate = urls.some(u => isYahooAffiliate(u));
+  if(hasYahooAffiliate && targetSnsName === "bsky"){
+    alert("YahooショッピングアフィリエイトのURLはBlueSkyへ投稿できません。");
     return false;
   }
+
   return true;
 }
 
