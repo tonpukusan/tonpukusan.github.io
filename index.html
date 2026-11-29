@@ -169,15 +169,13 @@ const VC_SID_X = "3672888";
 const VC_PID_X = "888362937";
 
 /* =============================
-   ブラックリスト（方式C改: blacklist.txt）
+   ブラックリスト（blacklist.txtの文字列を完全一致で除去）
    仕様:
-   - blacklist.txt には「| やスペースを除いた除去対象文字列」を1行1つで記述
-   - 原文中で、その文字列の左右どちらかに
-     「| とスペース（全角/半角）が混在・連続しうる並び」が現れる場合、
-     その並び + 文字列 をセットで除去する
+   - blacklist.txt の1行を1つの除去対象文字列として扱う
+   - 「| 」を含む行は、「| 」も含めて完全一致で除去する
    - 行頭が # の行はコメント扱い、空行は無視
    注意:
-   - マッチは基本「完全一致（大小文字も区別）」です（誤爆を避けるため）
+   - マッチは完全一致（大小文字も区別）です（誤爆を避けるため）
 ============================= */
 let BLACKLIST_TERMS = [];
 
@@ -202,13 +200,10 @@ function escapeRegExp(s){
   return (s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// 「| とスペース（半角/全角）」の連続。最低1つの | を含む並び。
-const PIPE_SPACE_SEQ = "(?:[\\u3000\\t ]*\\|[\\u3000\\t ]*)+";
-
 /**
  * ブラックリスト適用:
- * - term の左に PIPE_SPACE_SEQ がある場合: それごと削除
- * - term の右に PIPE_SPACE_SEQ がある場合: それごと削除
+ * - blacklist.txt の term 自体を削除する
+ * - term に含まれる「| 」も削除対象に含める
  */
 function removeBlacklistedTermsWithPipesAndSpaces(text){
   let t = (text || "");
@@ -217,12 +212,8 @@ function removeBlacklistedTermsWithPipesAndSpaces(text){
   for(const term of BLACKLIST_TERMS){
     if(!term) continue;
     const e = escapeRegExp(term);
-
-    const reLeft  = new RegExp(PIPE_SPACE_SEQ + e, "g");
-    const reRight = new RegExp(e + PIPE_SPACE_SEQ, "g");
-
-    t = t.replace(reLeft, "");
-    t = t.replace(reRight, "");
+    const re = new RegExp(e, "g");
+    t = t.replace(re, "");
   }
 
   t = t
@@ -498,8 +489,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
         "1) 共有→本文が入る\n" +
         "2) 必要なら追記して「投稿文を作成」（ブラックリスト除去→URL整形→タグ付与）\n" +
         "3) SNSボタンを押すと本文がコピー＆下書き保存されます\n\n" +
-        "blacklist.txt: 1行1語句（|やスペースは書かない）\n" +
-        "原文中で語句の左右どちらかに『| とスペース（全角/半角）』が現れる場合に、セットで除去します。"
+        "blacklist.txt: 1行1語句（| とスペースを含めて記述）\n" +
+        "記載された文字列そのものを完全一致で除去します。"
       );
     });
   }
