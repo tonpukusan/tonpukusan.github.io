@@ -460,6 +460,12 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     return false;
   }
 
+  const hasRakutenAffiliate = urls.some(u => hasRakutenAff(u));
+  if(hasRakutenAffiliate && targetSnsName === "bsky"){
+    alert("楽天アフィリエイトのURLはBlueSkyへ投稿できません。");
+    return false;
+  }
+
   return true;
 }
 
