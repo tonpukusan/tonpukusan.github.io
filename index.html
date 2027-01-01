@@ -75,6 +75,23 @@
     box-sizing:border-box;
   }
   .image-box img{ max-width:100%; height:auto; display:block; margin-bottom:6px; }
+  .image-bar{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+  }
+  .image-bar button{ width:auto; margin:0; padding:6px 10px; font-size:.9rem; }
+  #imageThumbs{
+    display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:8px;
+  }
+  .thumb{ position:relative; }
+  .thumb img{
+    width:100%; height:72px; object-fit:cover; border-radius:8px; margin:0;
+  }
+  .thumb button{
+    position:absolute; top:2px; right:2px; width:24px; height:24px;
+    margin:0; padding:0; font-size:.85rem; line-height:1;
+    border-radius:50%; background:rgba(0,0,0,.55); color:#fff; border:none;
+  }
+  #imageNote{ margin-top:6px; }
 
   .actionbar{
     position:sticky;
@@ -136,7 +153,13 @@
   <textarea id="text" placeholder="本文（共有で入ります。追記してOK）"></textarea>
 
   <div id="imageBox" class="image-box">
-    画像をペースト（Ctrl+V）またはドラッグ＆ドロップ（任意）
+    <div class="image-bar">
+      <span id="imageCount">画像 0/4</span>
+      <button id="pickImages" type="button">画像を選ぶ</button>
+    </div>
+    <div id="imageThumbs"></div>
+    <div id="imageNote" class="hint">画像は最大4枚。ペースト（Ctrl+V）／ドラッグ＆ドロップでも追加できます（任意）</div>
+    <input type="file" id="imageFileInput" accept="image/*" multiple style="display:none;">
   </div>
 
   <div class="actionbar">
@@ -494,7 +517,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
         "使い方：\n" +
         "1) 共有→本文が入る\n" +
         "2) 必要なら追記して「投稿文を作成」（ブラックリスト除去→URL整形→タグ付与）\n" +
-        "3) SNSボタンを押すと本文がコピー＆下書き保存されます\n\n" +
+        "3) SNSボタンを押すと本文がコピー＆下書き保存されます\n" +
+        "画像は最大4枚まで添付できます（Androidアプリでは本文と一緒にSNSへ渡ります）\n\n" +
         "blacklist.txt: 1行1語句（| とスペースを含めて記述）\n" +
         "記載された文字列そのものを完全一致で除去します。"
       );
@@ -553,6 +577,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
       }else{
         clearDraftWeb();
       }
+      localImages = [];
+      refreshImages();
       alert("下書きをクリアしました");
     });
   }
@@ -617,6 +643,114 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     });
   }
 
+  /* ===== 画像（最大4枚） ===== */
+  const MAX_IMAGES = 4;
+  let localImages = []; // PC用 {id, src}
+  let androidImages = []; // Android用 {id, thumb}
+  let imagesTruncated = false;
+
+  function canUseImageBridge(){
+    return inAndroidApp &&
+           typeof window.Android.getSharedImages === "function" &&
+           typeof window.Android.shareToSns === "function";
+  }
+  function currentImageCount(){
+    return canUseImageBridge() ? androidImages.length : localImages.length;
+  }
+  function refreshImages(){
+    if(canUseImageBridge()){
+      try{
+        const data = JSON.parse(window.Android.getSharedImages() || "{}");
+        androidImages = Array.isArray(data.images) ? data.images : [];
+        imagesTruncated = !!data.truncated;
+      }catch(e){
+        androidImages = [];
+      }
+    }
+    renderImages();
+  }
+  window.__posthubImagesChanged = function(){ refreshImages(); };
+
+  function renderImages(){
+    const thumbs = document.getElementById("imageThumbs");
+    const countEl = document.getElementById("imageCount");
+    const noteEl = document.getElementById("imageNote");
+    if(!thumbs || !countEl || !noteEl) return;
+
+    const items = canUseImageBridge()
+      ? androidImages.map(im => ({ id: im.id, src: im.thumb }))
+      : localImages;
+
+    countEl.textContent = "画像 " + items.length + "/" + MAX_IMAGES;
+    thumbs.textContent = "";
+    for(const item of items){
+      const wrap = document.createElement("div");
+      wrap.className = "thumb";
+      const img = document.createElement("img");
+      img.src = item.src;
+      img.alt = "";
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "×";
+      del.setAttribute("aria-label", "この画像を削除");
+      del.addEventListener("click", () => {
+        if(canUseImageBridge()){
+          try{ window.Android.removeSharedImage(item.id); }catch(e){}
+          refreshImages();
+        }else{
+          localImages = localImages.filter(x => x.id !== item.id);
+          renderImages();
+        }
+      });
+      wrap.appendChild(img);
+      wrap.appendChild(del);
+      thumbs.appendChild(wrap);
+    }
+
+    let note = "画像は最大4枚。ペースト（Ctrl+V）／ドラッグ＆ドロップでも追加できます（任意）";
+    if(imagesTruncated) note = "4枚を超えた分は取り込んでいません（最大4枚）。";
+    else if(items.length > 0 && !canUseImageBridge())
+      note = "PCでは画像は自動添付されません。SNS側で手動添付してください。";
+    noteEl.textContent = note;
+  }
+
+  function addLocalImageFiles(files){
+    const room = MAX_IMAGES - localImages.length;
+    const list = Array.from(files || []).filter(f => f && f.type && f.type.startsWith("image/"));
+    if(list.length > room) imagesTruncated = true;
+    for(const file of list.slice(0, Math.max(room, 0))){
+      const reader = new FileReader();
+      reader.onload = () => {
+        localImages.push({
+          id: "local_" + Date.now() + "_" + Math.random().toString(16).slice(2),
+          src: reader.result
+        });
+        renderImages();
+      };
+      reader.readAsDataURL(file);
+    }
+    if(list.length > 0) renderImages();
+  }
+
+  const pickBtn = document.getElementById("pickImages");
+  const fileInput = document.getElementById("imageFileInput");
+  if(pickBtn){
+    pickBtn.addEventListener("click", () => {
+      const room = MAX_IMAGES - currentImageCount();
+      if(room <= 0){ alert("画像は最大4枚までです。"); return; }
+      if(canUseImageBridge() && typeof window.Android.pickImages === "function"){
+        try{ window.Android.pickImages(room); return; }catch(e){}
+      }
+      if(fileInput) fileInput.click();
+    });
+  }
+  if(fileInput){
+    fileInput.addEventListener("change", () => {
+      addLocalImageFiles(fileInput.files);
+      fileInput.value = "";
+    });
+  }
+
   /* ===== SNSボタン共通 ===== */
   function backupAndCopy(textToCopy){
     if(inAndroidApp){
@@ -632,6 +766,19 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     navigator.clipboard.writeText(textToCopy).catch(()=>{
       alert("クリップボードへのコピーに失敗しました。ブラウザの権限/設定をご確認ください。");
     });
+  }
+
+  // 画像があるときはAndroid経由で本文＋画像をSNSアプリへ渡す。
+  // 渡せたら true（呼び出し側は従来遷移をしない）。Pinterestは対象外。
+  function shareImagesIfAny(sns, text){
+    if(currentImageCount() <= 0) return false;
+    if(!canUseImageBridge()) return false;
+    backupAndCopy(text);
+    try{
+      return window.Android.shareToSns(sns, text) === true;
+    }catch(e){
+      return false;
+    }
   }
 
   function getManagedWindow(refName){
@@ -700,6 +847,7 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     btnX.onclick = () => {
       if(!guardValueCommerceOrAlert("x", textarea, urlInput)) return;
       const text = textarea.value || "";
+      if(shareImagesIfAny("x", text)) return;
       backupAndCopy(text);
       openOrPopup("https://x.com/intent/post?text=" + encodeURIComponent(text), "X");
     };
@@ -711,6 +859,7 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     btnIG.onclick = () => {
       if(!guardValueCommerceOrAlert("instagram", textarea, urlInput)) return;
       const text = textarea.value || "";
+      if(shareImagesIfAny("instagram", text)) return;
       backupAndCopy(text);
       openOrPopup("https://www.instagram.com/", "IG");
     };
@@ -722,6 +871,7 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     btnThreads.onclick = () => {
       if(!guardValueCommerceOrAlert("threads", textarea, urlInput)) return;
       const text = textarea.value || "";
+      if(shareImagesIfAny("threads", text)) return;
       backupAndCopy(text);
       openOrPopup("https://www.threads.net/intent/post", "TH");
     };
@@ -733,6 +883,7 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     btnB.onclick = () => {
       if(!guardValueCommerceOrAlert("bsky", textarea, urlInput)) return;
       const text = textarea.value || "";
+      if(shareImagesIfAny("bsky", text)) return;
       backupAndCopy(text);
       openOrPopup("https://bsky.app", "BSKY");
     };
@@ -744,6 +895,7 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     btnF.onclick = () => {
       if(!guardValueCommerceOrAlert("facebook", textarea, urlInput)) return;
       const text = textarea.value || "";
+      if(shareImagesIfAny("facebook", text)) return;
       backupAndCopy(text);
       openOrPopup("https://www.facebook.com/", "FB");
     };
@@ -817,29 +969,23 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   }
 
   /* ===== 画像ペースト／ドラッグ＆ドロップ ===== */
-  function handleImageFile(file){
-    if(!file || !file.type.startsWith("image/")) return;
-    const reader=new FileReader();
-    reader.onload=()=>{
-      if(imageBox && imageBox.textContent.trim().startsWith("画像をペースト")){
-        imageBox.textContent="";
-      }
-      const img=document.createElement("img");
-      img.src=reader.result;
-      imageBox.appendChild(img);
-    };
-    reader.readAsDataURL(file);
-  }
-
   if(imageBox){
     imageBox.addEventListener("paste",e=>{
       const items=e.clipboardData && e.clipboardData.items;
       if(!items) return;
+      const files=[];
       for(const item of items){
         if(item.type && item.type.startsWith("image/")){
-          handleImageFile(item.getAsFile());
-          e.preventDefault();
-          return;
+          const f=item.getAsFile();
+          if(f) files.push(f);
+        }
+      }
+      if(files.length > 0){
+        e.preventDefault();
+        if(canUseImageBridge()){
+          alert("Androidアプリでは「画像を選ぶ」か、写真アプリからの共有で画像を追加してください。");
+        }else{
+          addLocalImageFiles(files);
         }
       }
     });
@@ -847,10 +993,16 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     imageBox.addEventListener("drop",e=>{
       e.preventDefault();
       const files=e.dataTransfer && e.dataTransfer.files;
-      if(!files) return;
-      for(const file of files) handleImageFile(file);
+      if(!files || files.length === 0) return;
+      if(canUseImageBridge()){
+        alert("Androidアプリでは「画像を選ぶ」か、写真アプリからの共有で画像を追加してください。");
+      }else{
+        addLocalImageFiles(files);
+      }
     });
   }
+
+  refreshImages();
 })();
 </script>
 </body>
