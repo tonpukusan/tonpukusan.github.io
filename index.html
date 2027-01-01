@@ -152,6 +152,10 @@
 
   <textarea id="text" placeholder="本文（共有で入ります。追記してOK）"></textarea>
 
+  <label for="yahooAffInput" style="display:block;font-size:.95rem;margin-top:4px;">Yahoo!アフィリエイトリンク（発行済み・任意）</label>
+  <input type="text" id="yahooAffInput" placeholder="Yahoo!ショッピングの共有ボタンで発行したリンクを貼る（Threads/Facebook/Pinterest用）" style="height:52px;font-size:1rem;">
+  <div class="hint">貼っておくと、Threads/Facebook/PinterestではバリューコマースURLがこのリンクに自動で差し替わります（X/Instagramはバリューコマースのまま）。</div>
+
   <div id="imageBox" class="image-box">
     <div class="image-bar">
       <span id="imageCount">画像 0/4</span>
@@ -433,11 +437,11 @@ function buildRequiredTags(url){
   const tags = [];
   if(isBlogUrl(url)) tags.push("#ブログ過去記事");
   if(isAmazon(url)){
-    tags.push("#密林偵察", "#Amazonセール情報", "#PR");
+    tags.push("#密林偵察", "#Amazonセール情報");
   }else if(isRakuten(url)){
-    tags.push("#楽天偵察", "#PR");
-  }else if(isYahoo(url)){
-    tags.push("#Yahoo偵察", "#PR");
+    tags.push("#楽天偵察");
+  }else if(isYahoo(url) || isValueCommerce(url)){
+    tags.push("#Yahoo偵察");
   }
   return tags;
 }
@@ -446,6 +450,44 @@ function applyTagsPreservingBody(originalText, tags){
   const missing = tags.filter(tag => !hasTag(t, tag));
   if(missing.length === 0) return t;
   return missing.join(" ") + "\n" + t;
+}
+
+/* PR表記: ハッシュタグではなく通常の目印として冒頭に置く。
+   Yahoo!対象のときは「PR Yahooショッピング」とし、
+   リンク先がYahoo!ショッピングだと分かる形にする。 */
+function isAffiliateMallUrl(url){
+  return isAmazon(url) || isRakuten(url) || isYahoo(url) || isValueCommerce(url);
+}
+function applyPrMark(text, url){
+  let t = (text || "");
+  if(!isAffiliateMallUrl(url)) return t;
+  const yahoo = isYahoo(url) || isValueCommerce(url);
+  // 旧形式の #PR ハッシュタグは除去して冒頭表記に置き換える
+  t = t.replace(/(^|\s)#PR(?=\s|$)/gm, "$1").replace(/[ \t]+\n/g, "\n").replace(/^\n+/, "");
+  const head = t.match(/^\s*(PR|広告)(?=[\s\n]|$)/);
+  if(head){
+    if(yahoo && !/^\s*PR[ \t]+Yahooショッピング/.test(t)){
+      t = t.replace(/^(\s*PR)(?=[\s\n]|$)/, "$1 Yahooショッピング");
+    }
+    return t;
+  }
+  const mark = yahoo ? "PR Yahooショッピング" : "PR";
+  return mark + "\n" + t.replace(/^\s+/, "");
+}
+
+/* Yahoo!直接アフィリエイトリンク（発行済み）の検証・差し替え */
+function validYahooAffiliateLink(value){
+  const url = extractFirstUrl(value || "");
+  return (url && url.includes("yahoo.jp/")) ? url : "";
+}
+function buildTextForSns(snsName, bodyText, yahooAffValue){
+  const text = bodyText || "";
+  const swapTargets = ["threads", "facebook", "pinterest"];
+  if(!swapTargets.includes(snsName)) return text;
+  if(!extractUrls(text).some(u => isValueCommerce(u))) return text;
+  const direct = validYahooAffiliateLink(yahooAffValue);
+  if(!direct) return null; // 差し替え先が無い場合はガードでブロック
+  return text.replace(/https?:\/\/ck\.jp\.ap\.valuecommerce\.com\/servlet\/[^\s]+/ig, direct);
 }
 
 /* =============================
@@ -466,13 +508,13 @@ function collectAllCandidateUrls(textareaEl, urlInputEl){
   }
   return uniq;
 }
-function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
-  const urls = collectAllCandidateUrls(textareaEl, urlInputEl);
+function guardValueCommerceOrAlert(targetSnsName, finalText){
+  const urls = extractUrls(finalText || "");
   const hasVC = urls.some(u => isValueCommerce(u));
   if(hasVC){
     const allow = (targetSnsName === "x" || targetSnsName === "instagram");
     if(!allow){
-      alert("ValueCommerceのURLはこのSNSでは投稿できません。");
+      alert("ValueCommerceのURLはこのSNSでは投稿できません。Yahoo!アフィリエイトリンク（発行済み）を貼ってください。");
       return false;
     }
   }
@@ -505,6 +547,7 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
 
   const textarea=document.getElementById("text");
   const urlInput=document.getElementById("urlInput");
+  const yahooAffInput=document.getElementById("yahooAffInput");
   const imageBox=document.getElementById("imageBox");
 
   const isAndroidUA = /Android/.test(navigator.userAgent);
@@ -516,7 +559,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
       alert(
         "使い方：\n" +
         "1) 共有→本文が入る\n" +
-        "2) 必要なら追記して「投稿文を作成」（ブラックリスト除去→URL整形→タグ付与）\n" +
+        "2) 必要なら追記して「投稿文を作成」（ブラックリスト除去→URL整形→PR表記・タグ付与）\n" +
+        "Yahoo!は発行済みアフィリエイトリンクを専用欄に貼ると、Threads/Facebook/Pinterestで自動差し替えされます\n" +
         "3) SNSボタンを押すと本文がコピー＆下書き保存されます\n" +
         "画像は最大4枚まで添付できます（Androidアプリでは本文と一緒にSNSへ渡ります）\n\n" +
         "blacklist.txt: 1行1語句（| とスペースを含めて記述）\n" +
@@ -526,6 +570,14 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   }
 
   const DRAFT_KEY = "posthub_draft_v4";
+  const YAHOO_AFF_KEY = "posthub_yahoo_aff_v1";
+  function saveYahooAffWeb(v){ try { localStorage.setItem(YAHOO_AFF_KEY, v || ""); } catch(e) {} }
+  function loadYahooAffWeb(){ try { return localStorage.getItem(YAHOO_AFF_KEY) || ""; } catch(e){ return ""; } }
+  function clearYahooAffWeb(){ try { localStorage.removeItem(YAHOO_AFF_KEY); } catch(e) {} }
+  if(yahooAffInput){
+    yahooAffInput.value = loadYahooAffWeb();
+    yahooAffInput.addEventListener("input", () => saveYahooAffWeb(yahooAffInput.value));
+  }
   function saveDraftWeb(text){ try { localStorage.setItem(DRAFT_KEY, text); } catch(e) {} }
   function loadDraftWeb(){ try { return localStorage.getItem(DRAFT_KEY) || ""; } catch(e){ return ""; } }
   function clearDraftWeb(){ try { localStorage.removeItem(DRAFT_KEY); } catch(e) {} }
@@ -572,6 +624,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     clearBtn.addEventListener("click", () => {
       textarea.value = "";
       urlInput.value = "";
+      if(yahooAffInput) yahooAffInput.value = "";
+      clearYahooAffWeb();
       if(inAndroidApp){
         try { window.Android.clearDraft(); } catch(e){}
       }else{
@@ -616,11 +670,31 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
 
       raw = removeBlacklistedTermsWithPipesAndSpaces(raw);
 
-      let url = extractFirstUrl(raw);
-      if(!url) url = (urlInput.value || "").trim();
+      // Yahoo!直接リンクが本文にあれば専用欄へ取り込む
+      const directInBody = extractUrls(raw).find(u => isYahooAffiliate(u)) || "";
+      if(directInBody && yahooAffInput){
+        yahooAffInput.value = directInBody;
+        saveYahooAffWeb(directInBody);
+      }
+      const otherUrls = extractUrls(raw).filter(u => !isYahooAffiliate(u));
+      let url = otherUrls[0] || "";
+      if(!url){
+        const u2 = (urlInput.value || "").trim();
+        if(u2 && isYahooAffiliate(u2) && yahooAffInput){
+          yahooAffInput.value = u2;
+          saveYahooAffWeb(u2);
+        }else{
+          url = u2;
+        }
+      }
+      if(!url) url = directInBody;
       if(!url){
         textarea.value = raw;
         return;
+      }
+      // 商品URL等が別途ある場合、直接リンクは本文から外して専用欄で保持する
+      if(directInBody && url !== directInBody){
+        raw = raw.replace(directInBody, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
       }
 
       let affUrl = url;
@@ -638,6 +712,7 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
 
       const tags = buildRequiredTags(url);
       raw = applyTagsPreservingBody(raw, tags);
+      raw = applyPrMark(raw, url);
 
       textarea.value = raw;
     });
@@ -753,11 +828,14 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
 
   /* ===== SNSボタン共通 ===== */
   function backupAndCopy(textToCopy){
+    // 下書きには差し替え前の本文を保存する（連続投稿でリンクが化けないため）
+    const draftText = textarea.value || "";
     if(inAndroidApp){
-      try{ window.Android.saveDraft(textToCopy); }catch(e){}
+      try{ window.Android.saveDraft(draftText); }catch(e){}
     }else{
-      saveDraftWeb(textToCopy);
+      saveDraftWeb(draftText);
     }
+    if(yahooAffInput) saveYahooAffWeb(yahooAffInput.value);
 
     if(inAndroidApp){
       try{ window.Android.copyToClipboard(textToCopy); return; }catch(e){}
@@ -841,12 +919,22 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
     }catch(e){}
   }
 
+  function textForSnsOrAlert(snsName){
+    const text = buildTextForSns(snsName, textarea.value || "", yahooAffInput ? yahooAffInput.value : "");
+    if(text === null){
+      alert("ValueCommerceのURLはこのSNSでは投稿できません。Yahoo!アフィリエイトリンク（発行済み）を貼ってください。");
+      return null;
+    }
+    if(!guardValueCommerceOrAlert(snsName, text)) return null;
+    return text;
+  }
+
   // X
   const btnX = document.getElementById("btnX");
   if(btnX){
     btnX.onclick = () => {
-      if(!guardValueCommerceOrAlert("x", textarea, urlInput)) return;
-      const text = textarea.value || "";
+      const text = textForSnsOrAlert("x");
+      if(text === null) return;
       if(shareImagesIfAny("x", text)) return;
       backupAndCopy(text);
       openOrPopup("https://x.com/intent/post?text=" + encodeURIComponent(text), "X");
@@ -857,8 +945,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   const btnIG = document.getElementById("btnInstagram");
   if(btnIG){
     btnIG.onclick = () => {
-      if(!guardValueCommerceOrAlert("instagram", textarea, urlInput)) return;
-      const text = textarea.value || "";
+      const text = textForSnsOrAlert("instagram");
+      if(text === null) return;
       if(shareImagesIfAny("instagram", text)) return;
       backupAndCopy(text);
       openOrPopup("https://www.instagram.com/", "IG");
@@ -869,8 +957,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   const btnThreads = document.getElementById("btnThreads");
   if(btnThreads){
     btnThreads.onclick = () => {
-      if(!guardValueCommerceOrAlert("threads", textarea, urlInput)) return;
-      const text = textarea.value || "";
+      const text = textForSnsOrAlert("threads");
+      if(text === null) return;
       if(shareImagesIfAny("threads", text)) return;
       backupAndCopy(text);
       openOrPopup("https://www.threads.net/intent/post", "TH");
@@ -881,8 +969,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   const btnB = document.getElementById("btnBsky");
   if(btnB){
     btnB.onclick = () => {
-      if(!guardValueCommerceOrAlert("bsky", textarea, urlInput)) return;
-      const text = textarea.value || "";
+      const text = textForSnsOrAlert("bsky");
+      if(text === null) return;
       if(shareImagesIfAny("bsky", text)) return;
       backupAndCopy(text);
       openOrPopup("https://bsky.app", "BSKY");
@@ -893,8 +981,8 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   const btnF = document.getElementById("btnFb");
   if(btnF){
     btnF.onclick = () => {
-      if(!guardValueCommerceOrAlert("facebook", textarea, urlInput)) return;
-      const text = textarea.value || "";
+      const text = textForSnsOrAlert("facebook");
+      if(text === null) return;
       if(shareImagesIfAny("facebook", text)) return;
       backupAndCopy(text);
       openOrPopup("https://www.facebook.com/", "FB");
@@ -905,9 +993,9 @@ function guardValueCommerceOrAlert(targetSnsName, textareaEl, urlInputEl){
   const btnP = document.getElementById("btnPinterest");
   if(btnP){
     btnP.onclick = () => {
-      if(!guardValueCommerceOrAlert("pinterest", textarea, urlInput)) return;
-
-      const text = (textarea.value || "").trim();
+      const built = textForSnsOrAlert("pinterest");
+      if(built === null) return;
+      const text = built.trim();
       const url = extractFirstUrl(text);
       if(!url) return;
 
