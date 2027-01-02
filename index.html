@@ -191,8 +191,9 @@
 ============================= */
 const AMAZON_TAG = "yusatosh-22";
 
-// X用 ValueCommerce sid/pid（現行仕様）
+// ValueCommerce sid/pid（SNS掲載用アカウントごと。pidはYahoo!ショッピングのプログラムIDで共通）
 const VC_SID_X = "3672888";
+const VC_SID_INSTAGRAM = "3592496";
 const VC_PID_X = "888362937";
 
 /* =============================
@@ -482,6 +483,10 @@ function validYahooAffiliateLink(value){
 }
 function buildTextForSns(snsName, bodyText, yahooAffValue){
   const text = bodyText || "";
+  if(snsName === "instagram"){
+    // Instagram用SNS掲載アカウントのsidへ差し替える（本文生成時はX用sid）
+    return text.replace(/(https?:\/\/ck\.jp\.ap\.valuecommerce\.com\/servlet\/[^\s]*?[?&]sid=)3672888(?=&|\s|$)/ig, "$1" + VC_SID_INSTAGRAM);
+  }
   const swapTargets = ["threads", "facebook", "pinterest"];
   if(!swapTargets.includes(snsName)) return text;
   if(!extractUrls(text).some(u => isValueCommerce(u))) return text;
